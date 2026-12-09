@@ -1,4 +1,4 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class AdaptADRequestDto {
   @IsOptional()
@@ -7,4 +7,7 @@ export class AdaptADRequestDto {
   @IsString()
   public youtubeVideoId: string;
   public timeStamp: string | number;
+  @IsOptional()
+  @IsBoolean()
+  public includeAudio?: boolean;
 }

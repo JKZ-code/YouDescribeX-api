@@ -12,6 +12,14 @@ const adaptADRateLimit = rateLimit({
   message: { message: 'Too many AdaptAD requests. Please try again in a minute.' },
 });
 
+const adaptADSpeechRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many AdaptAD speech requests. Please try again in a minute.' },
+});
+
 class UsersRoute implements Routes {
   public path = '/users';
   public router = Router();
@@ -43,6 +51,7 @@ class UsersRoute implements Routes {
     this.router.post(`${this.path}/request-ai-descriptions-with-lana`, authMiddleware, this.usersController.requestAiDescriptionsWithLana);
     this.router.post(`${this.path}/updateoptin`, authMiddleware, this.usersController.updateOptIn);
     this.router.post(`${this.path}/adapt-ad`, adaptADRateLimit, this.usersController.adaptADGenerateAnswer);
+    this.router.post(`${this.path}/adapt-ad/speech`, adaptADSpeechRateLimit, this.usersController.adaptADSpeech);
 
     this.router.get(`${this.path}/me`, authMiddleware, this.usersController.getMe);
     this.router.get(`${this.path}/:userId`, authMiddleware, this.usersController.getUserById);

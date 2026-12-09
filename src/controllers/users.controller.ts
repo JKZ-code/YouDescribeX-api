@@ -481,8 +481,18 @@ class UsersController {
   public adaptADGenerateAnswer = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const requestBody: AdaptADRequestDto = req.body;
-      const response = await this.userService.adaptADGenerateAnswer(requestBody);
+      const includeAudio = requestBody.includeAudio === true;
+      const response = await this.userService.adaptADGenerateAnswer(requestBody, includeAudio);
       res.status(200).json(response);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public adaptADSpeech = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const audioBase64 = await this.userService.synthesizeAdaptADSpeech(req.body?.text);
+      res.status(200).json({ audioBase64 });
     } catch (error) {
       next(error);
     }

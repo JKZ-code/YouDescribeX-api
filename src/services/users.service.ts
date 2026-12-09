@@ -28,6 +28,7 @@ import { PipelineFailureDto } from '../dtos/pipelineFailure.dto';
 import { AdaptADRequestDto } from '../dtos/adaptADRequest.dto';
 import cacheService from '../utils/cacheService';
 import { AI_DRAFT_PENDING_TTS, completeIfAiDraftPublished, deletePendingAiDraft } from '../utils/aiDraft.utils';
+import { synthesizeAdaptADResponse } from '../utils/audioClips.util';
 
 // Returned when a user requests a video whose AI draft is only waiting for TTS: the user
 // was added to the request and will be emailed when it is ready. The frontend only
@@ -47,6 +48,20 @@ class UserService {
   private isProcessingQueue = false; // legacy: used only by processNextInQueue (non-Lana)
   private isDispatching = false; // new: used by processNextInQueueLana
   public audioClipsService = new AudioClipsService();
+
+  public async synthesizeAdaptADSpeech(text: unknown): Promise<string> {
+    if (typeof text !== 'string' || !text.trim() || text.length > 500) {
+      throw new HttpException(400, 'text must be a non-empty string of at most 500 characters');
+    }
+
+    try {
+      const audio = await synthesizeAdaptADResponse(text.trim());
+      return audio.toString('base64');
+    } catch (error) {
+      logger.error('AdaptAD cue TTS failed:', error);
+      throw new HttpException(502, 'Could not synthesize AdaptAD speech');
+    }
+  }
 
   public async findAllUser(): Promise<IUser[] | UsersAttributes[]> {
     if (CURRENT_DATABASE == 'mongodb') {
@@ -1749,9 +1764,13 @@ class UserService {
 
   /**
    * adaptAD: relay a "describe this moment" or spoken question to the AI
-   * service (FastAPI, port 8000) and return its plain-text answer.
+   * service (FastAPI, port 8000), optionally synthesizing the answer with the
+   * same Google voice used for GenAD visual descriptions.
    */
-  public async adaptADGenerateAnswer(adaptADRequest: AdaptADRequestDto): Promise<string> {
+  public async adaptADGenerateAnswer(
+    adaptADRequest: AdaptADRequestDto,
+    includeAudio = false,
+  ): Promise<string | { response: string; audioBase64: string | null }> {
     try {
       if (!adaptADRequest || typeof adaptADRequest !== 'object') {
         throw new HttpException(400, 'Request body is required');
@@ -1785,7 +1804,18 @@ class UserService {
 
       if (response?.data?.status === 'success' && typeof response.data.response === 'string' && response.data.response.trim()) {
         logger.info(`adaptAD response for ${youtubeVideoId}: ${response.data.response}`);
-        return response.data.response;
+        if (!includeAudio) {
+          return response.data.response;
+        }
+
+        let audioBase64: string | null = null;
+        try {
+          const audio = await synthesizeAdaptADResponse(response.data.response);
+          audioBase64 = audio.toString('base64');
+        } catch (ttsError) {
+          logger.error('AdaptAD TTS failed; client can use its browser voice fallback:', ttsError);
+        }
+        return { response: response.data.response, audioBase64 };
       }
 
       logger.warn(`adaptAD: AI service returned no answer for ${youtubeVideoId}`, { data: response?.data });

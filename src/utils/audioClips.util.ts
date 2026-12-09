@@ -25,6 +25,9 @@ interface TextToSpeechResponse {
   file_size_bytes: number;
 }
 
+const GENAD_VISUAL_TTS_VOICE = 'en-US-Studio-O';
+const GENAD_VISUAL_TTS_SPEAKING_RATE = 1.25;
+
 interface PlaybackAnalysisResponse {
   message: string;
   data: 'extended' | 'inline' | null;
@@ -171,6 +174,33 @@ class AudioClipService {
     keyFilename: CONFIG.google.textToSpeech.credentialsPath,
   });
 
+  /**
+   * Single entry point for TTS: Google Cloud TTS with the GenAD voices, returned as MP3 bytes.
+   */
+  private static async synthesizeMp3(text: string, voice: 'visual' | 'ocr'): Promise<Buffer> {
+    return this.synthesizeMp3WithGoogle(text, voice === 'visual' ? GENAD_VISUAL_TTS_VOICE : 'en-US-Studio-Q');
+  }
+
+  private static async synthesizeMp3WithGoogle(text: string, voiceName: string): Promise<Buffer> {
+    const [response] = await this.textToSpeechClient.synthesizeSpeech({
+      input: { text },
+      voice: {
+        languageCode: 'en-US',
+        name: voiceName,
+      },
+      audioConfig: {
+        audioEncoding: 'MP3',
+        speakingRate: GENAD_VISUAL_TTS_SPEAKING_RATE,
+      },
+    });
+
+    if (!response.audioContent) {
+      throw new Error('Google TTS returned empty audio');
+    }
+
+    return Buffer.isBuffer(response.audioContent) ? response.audioContent : Buffer.from(response.audioContent as string, 'binary');
+  }
+
   static async generateMp3forDescriptionText(
     adId: string,
     youtubeVideoId: string,
@@ -178,18 +208,7 @@ class AudioClipService {
     clipDescriptionType: string,
   ): Promise<TextToSpeechResponse> {
     try {
-      const voiceName = clipDescriptionType === 'Visual' ? 'en-US-Studio-O' : 'en-US-Studio-Q';
-      const [response] = await this.textToSpeechClient.synthesizeSpeech({
-        input: { text: clipDescriptionText },
-        voice: {
-          languageCode: 'en-US',
-          name: voiceName,
-        },
-        audioConfig: {
-          audioEncoding: 'MP3',
-          speakingRate: 1.25,
-        },
-      });
+      const audioContent = await this.synthesizeMp3(clipDescriptionText, clipDescriptionType === 'Visual' ? 'visual' : 'ocr');
 
       const uniqueId = uuidv4();
       const type = clipDescriptionType === 'Visual' ? 'nonOCR' : 'OCR';
@@ -199,7 +218,7 @@ class AudioClipService {
       FileManagementService.ensureDirectoryExists(dir);
 
       const filepath = `${dir}/${fileName}`;
-      await fs.promises.writeFile(filepath, response.audioContent, 'binary');
+      await fs.promises.writeFile(filepath, audioContent);
 
       const fileMimeType = mime.lookup(filepath);
       const fileSizeBytes = fs.statSync(filepath).size;
@@ -222,6 +241,10 @@ class AudioClipService {
         file_size_bytes: -1,
       };
     }
+  }
+
+  static async synthesizeAdaptADResponse(text: string): Promise<Buffer> {
+    return this.synthesizeMp3(text, 'visual');
   }
 
   static async analyzePlaybackType(
@@ -628,6 +651,10 @@ export const generateMp3forDescriptionText = async (
   clipDescriptionType: string,
 ): Promise<TextToSpeechResponse> => {
   return AudioClipService.generateMp3forDescriptionText(adId, youtubeVideoId, clipDescriptionText, clipDescriptionType);
+};
+
+export const synthesizeAdaptADResponse = async (text: string): Promise<Buffer> => {
+  return AudioClipService.synthesizeAdaptADResponse(text);
 };
 
 export const analyzePlaybackType = async (
